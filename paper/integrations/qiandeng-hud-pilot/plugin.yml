@@ -1,0 +1,14 @@
+name: QiandengHudPilot
+version: 0.5.0
+main: org.qiandengji.hudpilot.QiandengHudPlugin
+api-version: '1.21'
+softdepend:
+  - packetevents
+  - MythicMobs
+commands:
+  hud:
+    description: Cloud City HUD, dual-context ActionBar, target tracker, 3-tab Compass GUI, and hologram terminal controls
+    usage: /hud <demo|mode|menu|bless|event|holo|cast|style|pack>
+  combat:
+    description: Four-weapon combat archetypes, dodge/parry drills, training dummies, and Serene 3D VFX controls
+    usage: /combat <kit|equip|dummy|cast|combo|dodge|parrydemo|spar|showcase|serenedemo|vfx|clear>
