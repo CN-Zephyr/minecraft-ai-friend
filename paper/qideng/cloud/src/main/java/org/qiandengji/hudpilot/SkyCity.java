@@ -30,6 +30,7 @@ public final class SkyCity extends JavaPlugin implements Listener {
     private final NamespacedKey origin = new NamespacedKey("qideng","sky_origin");
     private final Map<UUID,UUID> returning = new HashMap<>();
     private World sky;
+    private World spireWorld;
     private Location plaza, bridge;
     private HubStore store;
     private SkyGear gear;
@@ -38,6 +39,8 @@ public final class SkyCity extends JavaPlugin implements Listener {
     private SkyRecycle recycle;
     private SkyMenus menus;
     private SkySocial social;
+    private SpireFloorSpec spireSpecs;
+    private SpireConquest spireConquest;
     private SkyLandmarks landmarks;
     private SkyAgents agents;
     private PlayerSkins skins;
@@ -63,6 +66,7 @@ public final class SkyCity extends JavaPlugin implements Listener {
             sky=SkyGenerator.open(this);
             if (!KEY.equals(sky.getKey()) || sky!=Bukkit.getWorld(KEY) || sky==Bukkit.getWorlds().getFirst())
                 throw new IllegalStateException("Unexpected dimension");
+            spireWorld=SpireWorld.open(this);
             bridge=new Location(sky,.5,97,104.5,180,0);
             plaza=new Location(sky,.5,97,10.5,180,0);
             if (!safe(bridge) || !safe(plaza)) throw new IllegalStateException("Sky landing obstructed");
@@ -72,6 +76,9 @@ public final class SkyCity extends JavaPlugin implements Listener {
             court=new SkyCourt(this,sky,store,content,gear);
             duel=new SkyDuel(this,sky,store,content,gear,court);
             gear.bindDuel(duel);
+            spireSpecs=new SpireFloorSpec(this);
+            spireConquest=new SpireConquest(this,sky,spireWorld,store,content,gear,court,spireSpecs);
+            gear.bindSpire(spireConquest);
             recycle=new SkyRecycle(this,sky,store,gear);
             landmarks=new SkyLandmarks(this,sky);
             menus=new SkyMenus(this,sky,store,content,court,landmarks,gear,recycle);
@@ -79,6 +86,7 @@ public final class SkyCity extends JavaPlugin implements Listener {
             register(gear);
             register(court);
             register(duel);
+            register(spireConquest);
             register(recycle);
             register(menus);
             register(social);
@@ -106,6 +114,7 @@ public final class SkyCity extends JavaPlugin implements Listener {
         returning.clear();
         pack.close();
         if(skins!=null) skins.close();
+        if(spireConquest!=null) spireConquest.close();
         if(duel!=null) duel.close();
         if(court!=null) court.close();
         if(gear!=null) gear.close();
@@ -147,6 +156,14 @@ public final class SkyCity extends JavaPlugin implements Listener {
                 }
             }
         }
+        if (spireWorld != null && spireConquest != null) {
+            for (var p : spireWorld.getPlayers()) {
+                if (!Session.ready(p) || p.isDead() || returning(p)) continue;
+                if (p.getY() < SpireWorld.BASE_Y - 6) {
+                    spireConquest.rescueVoid(p);
+                }
+            }
+        }
     }
 
     private void remember(Player p,Location loc) {
@@ -157,15 +174,22 @@ public final class SkyCity extends JavaPlugin implements Listener {
 
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
     public void travel(PlayerTeleportEvent event) {
-        if (!ready || event.getTo().getWorld()!=sky || event.getFrom().getWorld()==sky) return;
+        if (!ready || !isSkyDomain(event.getTo().getWorld()) || isSkyDomain(event.getFrom().getWorld())) return;
         Player p=event.getPlayer();
         if (Session.ready(p)) remember(p,event.getFrom());
     }
+
+    boolean isSpireWorld(World w) { return w != null && w == spireWorld; }
+    boolean isSkyDomain(World w) { return w != null && (w == sky || w == spireWorld); }
+    Location plazaLocation() { return plaza.clone(); }
+    void openSpireGate(Player p) { if (ready && spireConquest != null) spireConquest.openGateDialog(p); }
 
     boolean returning(Player p) { return returning.containsKey(p.getUniqueId()); }
     void refreshPackItems(Player p) {
         if (gear != null && gear.inMode(p, "arena")) {
             gear.equipArenaLoadout(p);
+        } else if (gear != null && gear.inMode(p, "spire") && spireConquest != null) {
+            spireConquest.refreshPackVisuals(p);
         }
     }
     private void back(Player p) {
@@ -176,7 +200,7 @@ public final class SkyCity extends JavaPlugin implements Listener {
         }
         String[] fields=s.split(" ");
         World target=Bukkit.getWorld(UUID.fromString(fields[0]));
-        if(target==null || target==sky) {
+        if(target==null || isSkyDomain(target)) {
             p.sendMessage("原维度不可用，请用 /spawn 返回云津里。");
             return;
         }
@@ -187,6 +211,7 @@ public final class SkyCity extends JavaPlugin implements Listener {
         if (returning.putIfAbsent(id,trip)!=null) return;
         agents.depart(p);
         p.closeInventory();
+        if (spireConquest != null) spireConquest.cleanupPlayer(p, false);
         if (court != null) court.cleanupPlayer(p, null);
         if (duel != null) duel.cleanupPlayer(p, "LEAVE");
         if (gear != null) gear.exitSession(p);
@@ -196,7 +221,7 @@ public final class SkyCity extends JavaPlugin implements Listener {
         target.getChunkAtAsync(at,false).whenComplete((chunk,err)->{
             if(!isEnabled()) return;
             Bukkit.getScheduler().runTask(this,()->{
-                if(!returning.remove(id,trip) || Bukkit.getPlayer(id)!=p || !Session.ready(p) || p.getWorld()!=sky || p.isDead()
+                if(!returning.remove(id,trip) || Bukkit.getPlayer(id)!=p || !Session.ready(p) || !isSkyDomain(p.getWorld()) || p.isDead()
                     || p.isInsideVehicle() || !p.hasPermission("qideng.travel")) return;
                 if(err!=null || chunk==null || !chunk.isLoaded()) {
                     p.sendMessage("原落点暂时不可用，请用 /spawn 回城。");
@@ -217,7 +242,7 @@ public final class SkyCity extends JavaPlugin implements Listener {
     }
     @EventHandler public void quit(PlayerQuitEvent e) { returning.remove(e.getPlayer().getUniqueId()); }
     @EventHandler public void change(PlayerChangedWorldEvent e) {
-        if (e.getFrom()==sky) returning.remove(e.getPlayer().getUniqueId());
+        if (isSkyDomain(e.getFrom()) && !isSkyDomain(e.getPlayer().getWorld())) returning.remove(e.getPlayer().getUniqueId());
     }
 
     @Override public boolean onCommand(CommandSender sender,Command command,String label,String[] args) {
@@ -232,7 +257,7 @@ public final class SkyCity extends JavaPlugin implements Listener {
             return true;
         }
         String action=args.length==0?"":args[0].toLowerCase(Locale.ROOT);
-        if(action.equals("pack") && args.length<=2 && p.getWorld()==sky) {
+        if(action.equals("pack") && args.length<=2 && isSkyDomain(p.getWorld())) {
             pack.command(p,args.length==1?"":args[1]);
         } else if(action.equals("talk") && p.getWorld()==sky) {
             agents.command(p,args);
@@ -251,21 +276,51 @@ public final class SkyCity extends JavaPlugin implements Listener {
             recycle.command(p,args);
         } else if(action.equals("build") && p.getWorld()==sky) {
             social.commandBuild(p,args);
-        } else if(action.equals("board") && args.length<=2 && p.getWorld()==sky) {
+        } else if(action.equals("board") && args.length<=2 && isSkyDomain(p.getWorld())) {
             social.openBoard(p,args.length==2?args[1]:"elo");
         } else if(action.equals("duel") && p.getWorld()==sky) {
             duel.command(p,args);
-        } else if(action.equals("spire") && p.getWorld()==sky) {
-            if(args.length==1) court.openSpireDialog(p);
-            else if(args.length==2 && args[1].equalsIgnoreCase("start")) court.startSpire(p,1);
-            else if(args.length==2 && args[1].equalsIgnoreCase("act2")) court.startSpire(p,2);
-            else if(args.length==3 && args[1].equalsIgnoreCase("start") && (args[2].equalsIgnoreCase("act1") || args[2].equals("1"))) court.startSpire(p,1);
-            else if(args.length==3 && args[1].equalsIgnoreCase("start") && (args[2].equalsIgnoreCase("act2") || args[2].equals("2"))) court.startSpire(p,2);
-            else if(args.length==3 && args[1].equalsIgnoreCase("bless")) court.chooseSpireBlessing(p,args[2]);
-            else p.sendMessage("用法：/sky spire [start [act1|act2] | act2 | bless <edge|aegis|haste>]");
+        } else if(action.equals("spire") && isSkyDomain(p.getWorld())) {
+            if(args.length==1) {
+                if(isSpireWorld(p.getWorld())) spireConquest.openGateDialog(p);
+                else court.openSpireDialog(p);
+            } else if(args.length==2 && (args[1].equalsIgnoreCase("gate") || args[1].equalsIgnoreCase("conquest"))) {
+                spireConquest.openGateDialog(p);
+            } else if((args.length==2 || args.length==3) && args[1].equalsIgnoreCase("enter")) {
+                int fl = 1;
+                if (args.length==3) {
+                    try { fl = Integer.parseInt(args[2]); }
+                    catch (NumberFormatException ignored) { fl = -1; }
+                }
+                spireConquest.enterFloor(p, fl);
+            } else if(args.length==2 && (args[1].equalsIgnoreCase("leave") || args[1].equalsIgnoreCase("exit"))) {
+                spireConquest.leaveToSky(p);
+            } else if(args.length==2 && args[1].equalsIgnoreCase("status")) {
+                spireConquest.sendStatus(p);
+            } else if(args.length==2 && args[1].equalsIgnoreCase("boss")) {
+                spireConquest.openBossDoorDialog(p);
+            } else if(args.length==2 && args[1].equalsIgnoreCase("restock")) {
+                spireConquest.restockSafeZone(p);
+            } else if(args.length==2 && args[1].equalsIgnoreCase("cloak")) {
+                spireConquest.toggleCloak(p);
+            } else if(args.length==3 && args[1].equalsIgnoreCase("crystal")) {
+                spireConquest.useCrystalCommand(p, args[2]);
+            } else if(p.getWorld()==sky && args.length==2 && args[1].equalsIgnoreCase("start")) {
+                court.startSpire(p,1);
+            } else if(p.getWorld()==sky && args.length==2 && args[1].equalsIgnoreCase("act2")) {
+                court.startSpire(p,2);
+            } else if(p.getWorld()==sky && args.length==3 && args[1].equalsIgnoreCase("start") && (args[2].equalsIgnoreCase("act1") || args[2].equals("1"))) {
+                court.startSpire(p,1);
+            } else if(p.getWorld()==sky && args.length==3 && args[1].equalsIgnoreCase("start") && (args[2].equalsIgnoreCase("act2") || args[2].equals("2"))) {
+                court.startSpire(p,2);
+            } else if(p.getWorld()==sky && args.length==3 && args[1].equalsIgnoreCase("bless")) {
+                court.chooseSpireBlessing(p,args[2]);
+            } else {
+                p.sendMessage("用法：/sky spire [gate | enter [层] | leave | cloak | crystal <heal|antidote|teleport> | status | start [act1|act2]]");
+            }
         } else if(args.length>1 || (!action.isEmpty() && !ACTIONS.contains(action))) {
             p.sendMessage("用 /sky 登岛，/sky warp 查看地标，/sky back 返回。");
-        } else if(p.getWorld()!=sky) {
+        } else if(!isSkyDomain(p.getWorld())) {
             if(!action.isEmpty()) { p.sendMessage("先输入 /sky 前往浮空岛。"); return true; }
             var profile=store.loadOrCreate(p.getUniqueId(),p.getName());
             boolean first=profile.ftueStep()==0;
@@ -282,12 +337,15 @@ public final class SkyCity extends JavaPlugin implements Listener {
             }
         } else if (action.equals("back")) back(p);
         else if (action.equals("plaza")) {
-            if (move(p,plaza)) {
+            if (isSpireWorld(p.getWorld())) {
+                spireConquest.leaveToSky(p);
+            } else if (move(p,plaza)) {
                 p.sendActionBar(Component.text("已抵达星泉广场",NamedTextColor.AQUA));
                 p.playSound(p,Sound.ENTITY_ENDERMAN_TELEPORT,0.35f,1.4f);
             }
         }
-        else menus.open(p,action);
+        else if (p.getWorld()==sky) menus.open(p,action);
+        else p.sendMessage("请先使用 /sky spire leave 返回栖灯云城，再打开此云城界面。");
         return true;
     }
 
@@ -369,7 +427,7 @@ public final class SkyCity extends JavaPlugin implements Listener {
         if(args.length==2 && args[0].equalsIgnoreCase("enhance")) return List.of("weapon","armor");
         if(args.length==2 && args[0].equalsIgnoreCase("recycle")) return List.of("confirm","cancel");
         if(args.length==2 && args[0].equalsIgnoreCase("build")) return List.of("share","import");
-        if(args.length==2 && args[0].equalsIgnoreCase("board")) return List.of("elo","act1","act2");
+        if(args.length==2 && args[0].equalsIgnoreCase("board")) return List.of("elo","act1","act2","conquest");
         if(args.length==2 && args[0].equalsIgnoreCase("duel")) {
             List<String> opts=new ArrayList<>(List.of("accept","decline","leave"));
             if(ready && sky!=null) {
@@ -381,7 +439,8 @@ public final class SkyCity extends JavaPlugin implements Listener {
             }
             return opts.stream().filter(o->o.toLowerCase(Locale.ROOT).startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
         }
-        if(args.length==2 && args[0].equalsIgnoreCase("spire")) return List.of("start","act2","bless");
+        if(args.length==2 && args[0].equalsIgnoreCase("spire")) return List.of("gate","enter","leave","crystal","status","boss","restock","start","act2","bless");
+        if(args.length==3 && args[0].equalsIgnoreCase("spire") && args[1].equalsIgnoreCase("crystal")) return List.of("heal","antidote","teleport");
         if(args.length==3 && args[0].equalsIgnoreCase("spire") && args[1].equalsIgnoreCase("start")) return List.of("act1","act2");
         if(args.length==3 && args[0].equalsIgnoreCase("spire") && args[1].equalsIgnoreCase("bless")) return List.of("edge","aegis","haste");
         return args.length==1 ? ACTIONS.stream().filter(a->a.startsWith(args[0])).toList() : List.of();

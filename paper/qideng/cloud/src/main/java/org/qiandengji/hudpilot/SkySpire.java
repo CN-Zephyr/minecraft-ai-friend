@@ -133,6 +133,7 @@ final class SkySpire {
                 + "\n\n清除第 1、2 波后可选择星芒锐锋 / 圣塔壁垒 / 星辉疾奏临时赐福迎战首领。";
 
         List<ActionButton> buttons = List.of(
+                court.dialogButton(id, token, "艾恩云塔 · 逐层攻略 (1F-100F)", () -> plugin.openSpireGate(p)),
                 court.dialogButton(id, token, "第 1 幕 · 星环初试", () -> start(p, 1)),
                 court.dialogButton(id, token, "第 2 幕 · 星冕深层", () -> start(p, 2)),
                 court.dialogButton(id, token, "荣誉双榜", () -> plugin.openBoard(p, "act1")),

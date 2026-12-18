@@ -58,13 +58,53 @@ def load_gear_specs():
 
 
 GEAR_SPECS = load_gear_specs()
-GEAR_IDS = {item_id: parent for item_id, parent in GEAR_SPECS}
+WEAPON_SUFFIXES = ("_greatsword", "_spear", "_staff", "_crossbow")
+WEAPON_IDS = tuple(item_id for item_id, _ in GEAR_SPECS if item_id.endswith(WEAPON_SUFFIXES))
+if len(WEAPON_IDS) != 16:
+    raise ValueError(f"expected 16 player weapons in content.yml, got {len(WEAPON_IDS)}")
+
+SPIRE_FLAT_SPECS = (
+    ("spire/cloak_midnight_star", "minecraft:item/generated", ART_DIR / "spire/cloak_midnight_star.png"),
+)
+CUSTOM_3D_SPECS = (
+    ("boss/f1_axe", ART_DIR / "spire/f1_axe.png", ART_DIR / "spire_models/f1_axe.json"),
+    ("boss/f1_shield", ART_DIR / "spire/f1_shield.png", ART_DIR / "spire_models/f1_shield.json"),
+    ("boss/f1_nodachi", ART_DIR / "spire/f1_nodachi.png", ART_DIR / "spire_models/f1_nodachi.json"),
+    ("boss/f1_helm", ART_DIR / "spire/f1_helm.png", ART_DIR / "spire_models/f1_helm.json"),
+    ("boss/f1_pauldrons", ART_DIR / "spire/f1_pauldrons.png", ART_DIR / "spire_models/f1_pauldrons.json"),
+    ("boss/f1_aura_ring", ART_DIR / "spire/f1_aura_ring.png", ART_DIR / "spire_models/f1_aura_ring.json"),
+    ("spire/crystal_heal", ART_DIR / "spire/crystal_heal.png", ART_DIR / "spire_models/crystal_heal.json"),
+    ("spire/crystal_antidote", ART_DIR / "spire/crystal_antidote.png", ART_DIR / "spire_models/crystal_antidote.json"),
+    ("spire/crystal_teleport", ART_DIR / "spire/crystal_teleport.png", ART_DIR / "spire_models/crystal_teleport.json"),
+    ("spire/wisp_core", ART_DIR / "spire/wisp_core.png", ART_DIR / "spire_models/wisp_core.json"),
+    ("spire/warden_crest", ART_DIR / "spire/warden_crest.png", ART_DIR / "spire_models/warden_crest.json"),
+    ("spire/boar_head", ART_DIR / "spire/boar_head.png", ART_DIR / "spire_models/boar_head.json"),
+    ("spire/nepenthes_bloom", ART_DIR / "spire/nepenthes_bloom.png", ART_DIR / "spire_models/nepenthes_bloom.json"),
+    ("spire/anneal_blade", ART_DIR / "spire/anneal_blade.png", ART_DIR / "spire_models/anneal_blade.json"),
+    ("spire/coat_midnight_cape", ART_DIR / "spire/coat_midnight_cape.png", ART_DIR / "spire_models/coat_midnight_cape.json"),
+) + tuple(
+    (f"gear/{item_id}", ART_DIR / f"weapon_textures/{item_id}.png", ART_DIR / f"weapon_models/{item_id}.json")
+    for item_id in WEAPON_IDS
+)
+BOSS_SKINS = ("f1_cobalt_lord",)
+FLAT_ITEM_SPECS = tuple(
+    (f"gear/{item_id}", parent, ART_DIR / "items" / f"{item_id}.png")
+    for item_id, parent in GEAR_SPECS
+    if not item_id.endswith(WEAPON_SUFFIXES)
+) + SPIRE_FLAT_SPECS
+FLAT_ITEM_MODELS = {
+    f"{ICONS}:{subkey}": (f"{ICONS}:item/{subkey}", parent, disk_path)
+    for subkey, parent, disk_path in FLAT_ITEM_SPECS
+}
+CUSTOM_3D_MODELS = {
+    f"{ICONS}:{subkey}": (f"{ICONS}:item/{subkey}", png_path, model_path)
+    for subkey, png_path, model_path in CUSTOM_3D_SPECS
+}
+
 ROUTES = {f"{VFX}:vfx/{name}": f"{VFX}:vfx/{name}" for name in FRAMES.values()}
 ROUTES.update({f"{ICONS}:{name}": f"{ICONS}:item/sky/{name}" for _, name, *_ in preview.ICONS})
-GEAR_ROUTES = {f"{ICONS}:gear/{item_id}": f"{ICONS}:item/gear/{item_id}" for item_id, _ in GEAR_SPECS}
 SPRITES = {f"{VFX}:item/vfx/{name}" for name in TEXTURES}
 SPRITES.update(f"{ICONS}:item/sky/{name}" for _, name, *_ in preview.ICONS)
-GEAR_SPRITES = {f"{ICONS}:item/gear/{item_id}" for item_id, _ in GEAR_SPECS}
 BANNER_TILES = {f"{scene}{idx}" for scene in BANNERS for idx in range(3)}
 
 
@@ -97,11 +137,18 @@ def manifest():
     for key, model in ROUTES.items():
         files.add(path("items", key))
         files.add(path("models", model))
-    for key, model in GEAR_ROUTES.items():
+    for key, (model, _, _) in FLAT_ITEM_MODELS.items():
         files.add(path("items", key))
         files.add(path("models", model))
-    for key in SPRITES | GEAR_SPRITES:
+        files.add(path("textures", model, ".png"))
+    for key, (model, _, _) in CUSTOM_3D_MODELS.items():
+        files.add(path("items", key))
+        files.add(path("models", model))
+        files.add(path("textures", model, ".png"))
+    for key in SPRITES:
         files.add(path("textures", key, ".png"))
+    for skin in BOSS_SKINS:
+        files.add(f"assets/{ICONS}/textures/entity/boss/{skin}.png")
     for tile in BANNER_TILES:
         files.add(f"assets/{ICONS}/textures/banner/{tile}.png")
     for name in STRIPS:
@@ -120,7 +167,8 @@ def validate_png(png, key, exact_size=None):
 
 def validate(files):
     expected_manifest = manifest()
-    if set(files) != expected_manifest or len(files) != 262 or len(ROUTES) + len(GEAR_ROUTES) != 81:
+    total_routes = len(ROUTES) + len(FLAT_ITEM_MODELS) + len(CUSTOM_3D_MODELS)
+    if set(files) != expected_manifest or len(files) != 311 or total_routes != 97:
         raise ValueError("unexpected paths or incomplete model manifest")
     if any(p.startswith("assets/minecraft/") for p in files):
         raise ValueError("forbidden assets/minecraft/ override detected")
@@ -149,16 +197,51 @@ def validate(files):
     if used != SPRITES:
         raise ValueError("external, missing or unused VFX/compass textures")
 
-    for item, model in GEAR_ROUTES.items():
-        item_id = item.split(":gear/", 1)[1]
+    for item, (model, parent, disk_path) in FLAT_ITEM_MODELS.items():
         if json.loads(files[path("items", item)]) != route(model):
-            raise ValueError(f"invalid gear item model route {item}")
+            raise ValueError(f"invalid flat item model route {item}")
         expected_model = {
-            "parent": GEAR_IDS[item_id],
-            "textures": {"layer0": f"{ICONS}:item/gear/{item_id}"},
+            "parent": parent,
+            "textures": {"layer0": model},
         }
         if json.loads(files[path("models", model)]) != expected_model:
-            raise ValueError(f"invalid gear model {model}")
+            raise ValueError(f"invalid flat item model {model}")
+        png = files[path("textures", model, ".png")]
+        validate_png(png, model, exact_size=(16, 16))
+        if png != disk_path.read_bytes():
+            raise ValueError(f"sprite mismatch vs {disk_path}")
+
+    allowed_angles = {-45, -22.5, 0, 22.5, 45}
+    for item, (model, png_path, model_path) in CUSTOM_3D_MODELS.items():
+        if json.loads(files[path("items", item)]) != route(model):
+            raise ValueError(f"invalid 3D item model route {item}")
+        raw_model = files[path("models", model)]
+        if raw_model != model_path.read_bytes():
+            raise ValueError(f"3D model mismatch vs {model_path}")
+        obj = json.loads(raw_model)
+        if (set(obj) != {"textures", "elements", "display", "gui_light"}
+                or not obj["elements"]
+                or "ground" not in obj["display"]
+                or obj["gui_light"] not in ("front", "side")):
+            raise ValueError(f"invalid 3D model structure {model}")
+        if obj["textures"] != {"0": model, "particle": model}:
+            raise ValueError(f"invalid 3D model textures {model}")
+        for elem in obj["elements"]:
+            if any(v < -16 or v > 32 for v in elem["from"] + elem["to"]):
+                raise ValueError(f"element bounds outside [-16, 32] in {model}")
+            if any(elem["from"][i] >= elem["to"][i] for i in range(3)):
+                raise ValueError(f"inverted element bounds in {model}")
+            rot = elem.get("rotation")
+            if rot is not None and rot.get("angle") not in allowed_angles:
+                raise ValueError(f"disallowed rotation angle in {model}: {rot}")
+            if not elem["faces"] or any(f.get("texture") != "#0" for f in elem["faces"].values()):
+                raise ValueError(f"invalid face texture reference in {model}")
+            if any(c < 0 or c > 16 for f in elem["faces"].values() for c in f.get("uv", ())):
+                raise ValueError(f"invalid face UV in {model}")
+        png = files[path("textures", model, ".png")]
+        validate_png(png, model, exact_size=(32, 32))
+        if png != png_path.read_bytes():
+            raise ValueError(f"3D texture mismatch vs {png_path}")
 
     for key in SPRITES:
         texture = path("textures", key, ".png")
@@ -171,13 +254,11 @@ def validate(files):
                 "animation": {"frametime": ticks, "interpolate": True}}:
             raise ValueError(f"invalid animation metadata {key}")
 
-    for key in GEAR_SPRITES:
-        item_id = key.split(":item/gear/", 1)[1]
-        png = files[path("textures", key, ".png")]
-        validate_png(png, key, exact_size=(16, 16))
-        disk = (ART_DIR / "items" / f"{item_id}.png").read_bytes()
-        if png != disk:
-            raise ValueError(f"gear sprite mismatch vs art/items/{item_id}.png")
+    for skin in BOSS_SKINS:
+        png = files[f"assets/{ICONS}/textures/entity/boss/{skin}.png"]
+        validate_png(png, skin, exact_size=(64, 64))
+        if png != (ART_DIR / "boss" / f"{skin}.png").read_bytes():
+            raise ValueError(f"boss skin mismatch vs art/boss/{skin}.png")
 
     seen_tiles = set()
     for tile in sorted(BANNER_TILES):
@@ -217,15 +298,19 @@ def build(source):
                 files[entry.removeprefix("resourcepack/")] = data
             key = f"{ICONS}:{name}"
             files[path("items", key)] = encoded(route(ROUTES[key]))
-    for item_id, parent in GEAR_SPECS:
-        key = f"{ICONS}:gear/{item_id}"
-        model = GEAR_ROUTES[key]
-        files[path("items", key)] = encoded(route(model))
+    for item, (model, parent, disk_path) in FLAT_ITEM_MODELS.items():
+        files[path("items", item)] = encoded(route(model))
         files[path("models", model)] = encoded({
             "parent": parent,
-            "textures": {"layer0": f"{ICONS}:item/gear/{item_id}"},
+            "textures": {"layer0": model},
         })
-        files[f"assets/{ICONS}/textures/item/gear/{item_id}.png"] = (ART_DIR / "items" / f"{item_id}.png").read_bytes()
+        files[path("textures", model, ".png")] = disk_path.read_bytes()
+    for item, (model, png_path, model_path) in CUSTOM_3D_MODELS.items():
+        files[path("items", item)] = encoded(route(model))
+        files[path("models", model)] = model_path.read_bytes()
+        files[path("textures", model, ".png")] = png_path.read_bytes()
+    for skin in BOSS_SKINS:
+        files[f"assets/{ICONS}/textures/entity/boss/{skin}.png"] = (ART_DIR / "boss" / f"{skin}.png").read_bytes()
     for tile in sorted(BANNER_TILES):
         files[f"assets/{ICONS}/textures/banner/{tile}.png"] = (ART_DIR / "banners" / f"{tile}.png").read_bytes()
     files[path("font", BANNER_FONT)] = encoded(banner_font_payload())
@@ -258,14 +343,17 @@ def main():
     # Same ID as Java UUID.nameUUIDFromBytes(("qideng-sky-" + sha1Hex).getBytes(US_ASCII)).
     digest = sha1(data).hexdigest()
     uid = UUID(bytes=md5(("qideng-sky-" + digest).encode("ascii"), usedforsecurity=False).digest(), version=3)
-    print(f"97.1 | 34 VFX + 47 icons + 4 banners | {len(SPRITES) + len(GEAR_SPRITES)} item textures | "
+    print(f"97.1 | 34 VFX + 47 icons + 16 spire + 16 3D weapons (31 3D + 29 flat items) + 1 boss skin + 4 banners | "
+          f"{len(SPRITES) + len(FLAT_ITEM_MODELS) + len(CUSTOM_3D_MODELS)} item textures | "
           f"{len(BANNER_TILES)} banner tiles | {len(STRIPS)} animations | "
           f"{len(manifest())} files | {len(data)} bytes")
     print("SHA-1", digest)
     print("SHA-256", sha256(data).hexdigest())
     print("Pack UUID", uid)
     if args.list:
-        for key, model in {**ROUTES, **GEAR_ROUTES}.items():
+        flat = {k: m for k, (m, _, _) in FLAT_ITEM_MODELS.items()}
+        three_d = {k: m for k, (m, _, _) in CUSTOM_3D_MODELS.items()}
+        for key, model in {**ROUTES, **flat, **three_d}.items():
             print(key, "->", model)
 
 

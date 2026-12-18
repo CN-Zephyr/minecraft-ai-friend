@@ -14,9 +14,11 @@ import org.bukkit.event.player.*;
 import org.bukkit.event.vehicle.VehicleCreateEvent;
 import org.bukkit.event.world.StructureGrowEvent;
 
-/** All policies are local to qideng:sky, including while the blueprint is being loaded. */
+/** All policies are local to qideng:sky and qideng:spire. */
 final class IslandGuard implements Listener {
-    private boolean island(World world) { return SkyCity.KEY.equals(world.getKey()); }
+    private boolean island(World world) {
+        return world != null && (SkyCity.KEY.equals(world.getKey()) || SpireWorld.KEY.equals(world.getKey()));
+    }
     private void prevent(Cancellable event,Block block) {
         if (island(block.getWorld())) event.setCancelled(true);
     }

@@ -19,9 +19,9 @@ import org.joml.Vector3f;
 
 /** A single optional pack. Keep every icon, banner and transient effect private to the accepting client. */
 final class SkyPack implements Listener {
-    static final String SHA1="5f0ce2527345d4f1c7fcc7e96c1a13ec8329543b";
+    static final String SHA1="6bccbf713ff9a07557454d207ebee19bc8aa3002";
     private static final byte[] SHA1_BYTES=HexFormat.of().parseHex(SHA1);
-    private static final UUID ID=UUID.fromString("3e207cd3-d202-3a2b-af53-37b78112b8d2");
+    private static final UUID ID=UUID.fromString("02f4359b-80e7-3821-aad6-5cd9e6519c2e");
     // Update the commit hash to the release commit when publishing a rebuilt qideng-sky-26.3.zip.
     private static final String URL="https://raw.githubusercontent.com/jcs130/minecraft-ai-friend/c7c8bc7e4f0c572acc0b3282722f75d6c0b80f2b/paper/qideng/cloud/release/qideng-sky-26.3.zip";
     private static final List<String> GALLERY=List.of(
@@ -42,6 +42,12 @@ final class SkyPack implements Listener {
             "rune_vampiric_dew","rune_guard_revenge","rune_pierce_mark","rune_mana_surge",
             "tea_cloud_black","pastry_starberry","tea_moonlight_oolong","stew_creek_fish",
             "cake_starlight_honey","potion_vital_dew","potion_iron_bark","ammo_arcane_bolt");
+    private static final Set<String> SPIRE_MODELS=Set.of(
+            "boss/f1_axe","boss/f1_shield","boss/f1_nodachi",
+            "boss/f1_helm","boss/f1_pauldrons","boss/f1_aura_ring",
+            "spire/crystal_heal","spire/crystal_antidote","spire/crystal_teleport",
+            "spire/cloak_midnight_star","spire/wisp_core","spire/warden_crest",
+            "spire/boar_head","spire/nepenthes_bloom","spire/anneal_blade","spire/coat_midnight_cape");
     private static final Map<String,ItemStack> MODEL_CACHE=new HashMap<>();
     private static final int MAX_DISPLAYS = 3;
     private final SkyCity plugin;
@@ -57,8 +63,18 @@ final class SkyPack implements Listener {
     }
 
     static void applyGearModel(boolean packLoaded, ItemStack stack, String itemId) {
-        if (!packLoaded || stack == null || stack.isEmpty() || itemId == null || !GEAR_MODELS.contains(itemId)) return;
-        stack.editMeta(meta -> meta.setItemModel(new NamespacedKey("qideng_sky", "gear/" + itemId)));
+        if (itemId == null || !GEAR_MODELS.contains(itemId)) return;
+        applyPackModel(packLoaded, stack, "gear/" + itemId);
+    }
+
+    static void applySpireModel(boolean packLoaded, ItemStack stack, String modelKey) {
+        if (modelKey == null || !SPIRE_MODELS.contains(modelKey)) return;
+        applyPackModel(packLoaded, stack, modelKey);
+    }
+
+    private static void applyPackModel(boolean packLoaded, ItemStack stack, String modelKey) {
+        if (!packLoaded || stack == null || stack.isEmpty() || modelKey == null) return;
+        stack.editMeta(meta -> meta.setItemModel(new NamespacedKey("qideng_sky", modelKey)));
     }
 
     void command(Player p,String op) {
@@ -117,7 +133,8 @@ final class SkyPack implements Listener {
     void playSequence(Player p,Location at,float yawDeg,float pitchDeg,float scale,List<String> models,int frameTicks) {
         UUID id=p.getUniqueId();
         if(!active(p) || models.isEmpty() || !Session.ready(p) || p.getWorld()!=at.getWorld()
-                || !SkyCity.KEY.equals(at.getWorld().getKey()) || !at.isChunkLoaded()) return;
+                || !(SkyCity.KEY.equals(at.getWorld().getKey()) || SpireWorld.KEY.equals(at.getWorld().getKey()))
+                || !at.isChunkLoaded()) return;
         List<ItemDisplay> activeList=displays.computeIfAbsent(id,k->new ArrayList<>());
         while(activeList.size()>=MAX_DISPLAYS) {
             ItemDisplay oldest=activeList.removeFirst();
@@ -182,6 +199,9 @@ final class SkyPack implements Listener {
         }
         if (GEAR_MODELS.size() != 44) {
             throw new AssertionError("Expected 44 gear model IDs, got " + GEAR_MODELS.size());
+        }
+        if (SPIRE_MODELS.size() != 16) {
+            throw new AssertionError("Expected 16 spire model IDs, got " + SPIRE_MODELS.size());
         }
         if (SHA1.length() != 40) {
             throw new AssertionError("Expected 40-char SHA-1 hex string");

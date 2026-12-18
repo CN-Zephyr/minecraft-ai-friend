@@ -71,7 +71,7 @@ final class SkySocial implements Listener {
 
     @EventHandler
     public void world(PlayerChangedWorldEvent e) {
-        if (e.getFrom() == sky) {
+        if (plugin.isSkyDomain(e.getFrom())) {
             dialogTokens.remove(e.getPlayer().getUniqueId());
         }
     }
@@ -226,7 +226,8 @@ final class SkySocial implements Listener {
     void openBoard(Player p, String tabRaw) {
         if (!readyPlayer(p)) return;
         String tab = switch (tabRaw == null ? "" : tabRaw.toLowerCase(Locale.ROOT)) {
-            case "act1", "spire", "spire1" -> "act1";
+            case "conquest", "monument", "floors", "spire" -> "conquest";
+            case "act1", "spire1" -> "act1";
             case "act2", "spire2" -> "act2";
             default -> "elo";
         };
@@ -242,7 +243,19 @@ final class SkySocial implements Listener {
 
         String heading, selfLine;
         List<String> rows = new ArrayList<>();
-        if ("act1".equals(tab)) {
+        if ("conquest".equals(tab)) {
+            heading = "云城荣誉双榜 · 攻略首杀碑";
+            boolean hasF1 = store.getCodexEntries(id, "spire_conquest").stream()
+                    .anyMatch(e -> "spire_floor:f1".equals(e.entryId()));
+            boolean hasLa1 = store.getCodexEntries(id, "spire_la").stream()
+                    .anyMatch(e -> "spire_la:f1".equals(e.entryId()));
+            selfLine = "F1 逐层攻略：" + (hasF1 ? "已突破" : "未突破") + " | LA 终结荣誉：" + (hasLa1 ? "午夜大衣" : "未获得");
+            var conquests = store.listSpireConquests(10);
+            for (HubStore.SpireConquestRecord rec : conquests) {
+                rows.add(rec.floorId() + "F「" + rec.floorName() + "」首杀："
+                        + rec.firstLaName() + " · " + rec.durationSec() + "s");
+            }
+        } else if ("act1".equals(tab)) {
             heading = "云城荣誉双榜 · 圣塔一幕「星环初试」";
             selfLine = "个人最佳：" + (myAct1 != null ? myAct1 : "尚未通关") + "（限时 180s）";
             var top = store.listTopCodex("spire_speedrun", "act1_solo", 6);
@@ -271,8 +284,8 @@ final class SkySocial implements Listener {
                     boardTab(id, token, 0, "擂台积分榜", "查看全服擂台 ELO 排行", () -> openBoard(p, "elo")),
                     boardTab(id, token, 1, "圣塔一幕榜", "查看星环初试速通榜", () -> openBoard(p, "act1")),
                     boardTab(id, token, 2, "圣塔二幕榜", "查看星冕深层速通榜", () -> openBoard(p, "act2")),
-                    boardTab(id, token, 3, "配装分享", "打开 10 位配装码工坊", () -> openBuildDialog(p)),
-                    boardTab(id, token, 4, "挑战圣塔", "前往西北星环圣塔选关", () -> plugin.openMenu(p, "spire")),
+                    boardTab(id, token, 3, "攻略首杀碑", "查看艾恩云塔逐层首杀碑", () -> openBoard(p, "conquest")),
+                    boardTab(id, token, 4, "配装分享", "打开 10 位配装码工坊", () -> openBuildDialog(p)),
                     boardTab(id, token, 5, "关闭榜单", "关闭云城荣誉双榜", () -> {}));
             SkyUiCards.showHonorBoard(p, data, tabs);
             return;
@@ -291,8 +304,12 @@ final class SkySocial implements Listener {
                 dialogButton(id, token, "擂台积分榜", () -> openBoard(p, "elo")),
                 dialogButton(id, token, "圣塔一幕榜", () -> openBoard(p, "act1")),
                 dialogButton(id, token, "圣塔二幕榜", () -> openBoard(p, "act2")),
+                dialogButton(id, token, "攻略首杀碑", () -> openBoard(p, "conquest")),
                 dialogButton(id, token, "配装分享", () -> openBuildDialog(p)),
-                dialogButton(id, token, "挑战圣塔", () -> plugin.openMenu(p, "spire")),
+                dialogButton(id, token, "挑战圣塔", () -> {
+                    if (plugin.isSpireWorld(p.getWorld())) plugin.openSpireGate(p);
+                    else plugin.openMenu(p, "spire");
+                }),
                 dialogButton(id, token, "关闭", () -> {}));
         int boardBanner = "elo".equals(tab) ? SkyUiCards.BANNER_PLAZA : SkyUiCards.BANNER_SPIRE;
         p.showDialog(Dialog.create(factory -> factory.empty()
@@ -306,7 +323,7 @@ final class SkySocial implements Listener {
     }
 
     private boolean readyPlayer(Player p) {
-        return Session.ready(p) && p.getWorld() == sky && !p.isDead() && !plugin.returning(p);
+        return Session.ready(p) && plugin.isSkyDomain(p.getWorld()) && !p.isDead() && !plugin.returning(p);
     }
 
     private UUID registerToken(UUID id) {

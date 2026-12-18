@@ -1,0 +1,104 @@
+# Data-driven 100-floor Spire Conquest catalogue (server owners may customize display names).
+total-floors: 100
+open-floors: 1
+
+tiers:
+  1-5: "青穹古廊"
+  6-10: "星冕熔域"
+  11-20: "霜雪钟楼"
+  21-35: "翠微悬庭"
+  36-50: "曜金天阙"
+  51-75: "黯星回廊"
+  76-100: "星渊终焉殿"
+
+floors:
+  1:
+    open: true
+    name: "艾恩葛朗特 · 第 1 层"
+    theme: "起始之镇 · 托尔巴纳 · 第 1 层迷宫塔"
+    boss-name: "狗头人领主 · 伊尔方"
+    boss-skin: "f1_cobalt_lord"
+    boss-hp: 800
+    boss-bars: 4
+    boss-arm: 25
+    boss-damage: 24
+    boss-scale: 1.40
+    swap-threshold: 0.25
+    la-trophy: "午夜大衣"
+    la-title: "第一层攻略先驱"
+    reward-coins: 100
+    reward-tokens: 18
+    reward-elo: 28
+    la-bonus-tokens: 12
+  2:
+    open: false
+    name: "岩原风窟"
+    theme: "赤褐峡谷 · 风洞跳台"
+    boss-name: "岩原双角守护者 · 卡尔莫"
+    boss-skin: "f1_cobalt_lord"
+    boss-hp: 760
+    boss-bars: 3
+    boss-arm: 30
+    boss-damage: 26
+    boss-scale: 1.45
+    swap-threshold: 0.35
+    la-trophy: "赤铁牛角冠"
+    la-title: "裂风突击手"
+    reward-coins: 100
+    reward-tokens: 18
+    reward-elo: 28
+    la-bonus-tokens: 12
+  3:
+    open: false
+    name: "幽森祭坛"
+    theme: "巨木栈道 · 毒雾祭池"
+    boss-name: "幽森缚根古王 · 维尔"
+    boss-skin: "f1_cobalt_lord"
+    boss-hp: 900
+    boss-bars: 3
+    boss-arm: 32
+    boss-damage: 28
+    boss-scale: 1.40
+    swap-threshold: 0.35
+    la-trophy: "森灵披肩"
+    la-title: "净森驱毒者"
+    reward-coins: 120
+    reward-tokens: 20
+    reward-elo: 30
+    la-bonus-tokens: 14
+  4:
+    open: false
+    name: "绯水运河城"
+    theme: "水上石拱桥 · 双层闸门"
+    boss-name: "水都潮汐枪骑 · 赛伦"
+    boss-skin: "f1_cobalt_lord"
+    boss-hp: 1050
+    boss-bars: 4
+    boss-arm: 36
+    boss-damage: 30
+    boss-scale: 1.38
+    swap-threshold: 0.30
+    la-trophy: "碧潮穿云枪"
+    la-title: "破浪先登"
+    reward-coins: 140
+    reward-tokens: 24
+    reward-elo: 34
+    la-bonus-tokens: 16
+  5:
+    open: false
+    name: "星穹石城核心"
+    theme: "对称巨柱神殿 · 第一阶段关底"
+    boss-name: "星穹裁决巨像 · 阿斯特拉"
+    boss-skin: "f1_cobalt_lord"
+    boss-hp: 1300
+    boss-bars: 4
+    boss-arm: 42
+    boss-damage: 34
+    boss-scale: 1.55
+    swap-threshold: 0.30
+    la-trophy: "星环圣翼"
+    la-title: "青穹攻略英雄"
+    reward-coins: 180
+    reward-tokens: 30
+    reward-elo: 40
+    la-bonus-tokens: 20

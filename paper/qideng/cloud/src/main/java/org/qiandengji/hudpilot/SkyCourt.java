@@ -311,7 +311,8 @@ final class SkyCourt implements Listener {
     }
 
     void spawnAccentDust(Player viewer, Location at, int rgb, float size, int count, double spread) {
-        if (viewer == null || at == null || at.getWorld() != sky || count <= 0) return;
+        if (viewer == null || at == null || !plugin.isSkyDomain(at.getWorld())
+                || viewer.getWorld() != at.getWorld() || count <= 0) return;
         int clamped = Math.min(8, count);
         viewer.spawnParticle(
                 Particle.DUST,
@@ -666,7 +667,7 @@ final class SkyCourt implements Listener {
         return true;
     }
 
-    private Team collisionTeam(boolean create) {
+    Team collisionTeam(boolean create) {
         var mgr = Bukkit.getScoreboardManager();
         if (mgr == null) return null;
         Scoreboard sb = mgr.getMainScoreboard();
@@ -696,7 +697,8 @@ final class SkyCourt implements Listener {
     Mannequin spawnMannequinBody(Location loc, String skinIdKey, String skinName, boolean slim,
                                  Material hand, Material offHand, Material chest, Integer chestDye,
                                  boolean immovable, String tag, double scale) {
-        Mannequin body = sky.spawn(loc, Mannequin.class, m -> {
+        World spawnWorld = loc != null && loc.getWorld() != null ? loc.getWorld() : sky;
+        Mannequin body = spawnWorld.spawn(loc, Mannequin.class, m -> {
             UUID skinId = UUID.nameUUIDFromBytes(("qideng:sky:" + skinIdKey).getBytes(StandardCharsets.UTF_8));
             String profileName = "qd_" + skinIdKey;
             if (profileName.length() > 16) profileName = profileName.substring(0, 16);
@@ -1267,7 +1269,8 @@ final class SkyCourt implements Listener {
     }
 
     void spawnDamagePopup(Player p, Location targetBase, String text, NamedTextColor color, boolean big) {
-        if (!ready(p) || targetBase == null || targetBase.getWorld() != sky) return;
+        if (closed || p == null || !p.isOnline() || p.isDead() || !p.isValid() || !Session.ready(p) || plugin.returning(p)
+                || targetBase == null || !plugin.isSkyDomain(targetBase.getWorld()) || p.getWorld() != targetBase.getWorld()) return;
         Deque<TextDisplay> q = popups.computeIfAbsent(p.getUniqueId(), k -> new ArrayDeque<>());
         while (q.size() >= MAX_POPUPS_PER_PLAYER) {
             TextDisplay old = q.removeFirst();
@@ -1277,7 +1280,7 @@ final class SkyCourt implements Listener {
         double oz = (ThreadLocalRandom.current().nextDouble() - 0.5) * 0.7;
         Location at = targetBase.clone().add(ox, 1.85, oz);
         float sc = big ? 1.25f : 1.0f;
-        TextDisplay td = sky.spawn(at, TextDisplay.class, d -> {
+        TextDisplay td = targetBase.getWorld().spawn(at, TextDisplay.class, d -> {
             d.setVisibleByDefault(false);
             d.setPersistent(false);
             d.setInvulnerable(true);
@@ -1661,7 +1664,7 @@ final class SkyCourt implements Listener {
         m.body.teleport(new Location(sky, nx, floorY, nz, yaw, 0f));
     }
 
-    private static void spawnDustRing(
+    static void spawnDustRing(
             Player p, double cx, double y, double cz, double radius,
             Particle.DustOptions dust, double[] cos, double[] sin) {
         for (int i = 0; i < cos.length; i++) {

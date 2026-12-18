@@ -87,6 +87,9 @@ final class SkyGear implements Listener {
     static final Key CD_DODGE = Key.key("qideng:dodge");
     static final Key CD_GLIDE_BOOST = Key.key("qideng:glide_boost");
     static final Key CD_POTION = Key.key("qideng:arena_potion");
+    static final Key CD_CRYSTAL_HEAL = Key.key("qideng:spire_crystal_heal");
+    static final Key CD_CRYSTAL_ANTIDOTE = Key.key("qideng:spire_crystal_antidote");
+    static final Key CD_CRYSTAL_TELEPORT = Key.key("qideng:spire_crystal_teleport");
 
     static final String TEMP_LOADOUT_META = "qideng:sky-temp-loadout";
     private static final long TEA_TIMEOUT_MS = 45_000L;
@@ -108,6 +111,7 @@ final class SkyGear implements Listener {
     private final BukkitTask monitor;
     private SkyCourt court;
     private SkyDuel duel;
+    private SpireConquest spireConquest;
 
     SkyGear(SkyCity plugin, World sky, HubStore store, ContentRegistry catalog) {
         this.plugin = plugin;
@@ -123,6 +127,10 @@ final class SkyGear implements Listener {
 
     void bindDuel(SkyDuel duel) {
         this.duel = duel;
+    }
+
+    void bindSpire(SpireConquest spireConquest) {
+        this.spireConquest = spireConquest;
     }
 
     static boolean isTempItem(ItemStack stack) {
@@ -322,6 +330,9 @@ final class SkyGear implements Listener {
         p.setCooldown(CD_DODGE, 0);
         p.setCooldown(CD_GLIDE_BOOST, 0);
         p.setCooldown(CD_POTION, 0);
+        p.setCooldown(CD_CRYSTAL_HEAL, 0);
+        p.setCooldown(CD_CRYSTAL_ANTIDOTE, 0);
+        p.setCooldown(CD_CRYSTAL_TELEPORT, 0);
     }
 
     void equipArenaLoadout(Player p) {
@@ -362,6 +373,122 @@ final class SkyGear implements Listener {
         if (!inMode(p, "arena")) return;
         applyArenaAlchemySlots(p, p.getInventory(), archetype, usedDew, usedBark);
         p.updateInventory();
+    }
+
+    boolean equipSpireLoadout(Player p, SkyMenus.ArenaStats stats, int healCharges, int antidoteCharges, int teleportCharges) {
+        return equipSpireLoadout(p, stats, healCharges, antidoteCharges, teleportCharges, false);
+    }
+
+    boolean equipSpireLoadout(Player p, SkyMenus.ArenaStats stats, int healCharges, int antidoteCharges, int teleportCharges, boolean annealBlade) {
+        boolean galeStep = stats.rune() != null && "rune_gale_step".equals(stats.rune().id());
+        boolean packLoaded = plugin.pack.active(p);
+        if (inMode(p, "spire")) {
+            var inv = p.getInventory();
+            inv.setItem(0, buildSpireWeapon(stats.weapon(), stats.weaponEnhance(), packLoaded, annealBlade));
+            inv.setItem(1, buildSkillCatalyst(stats.weapon().archetype()));
+            inv.setItem(2, buildDodgeFeather(galeStep));
+            applySpireCrystalSlots(p, inv, healCharges, antidoteCharges, teleportCharges, packLoaded);
+            inv.setItem(8, helperItem(Material.NETHER_STAR, "圣塔攻略星盘 · 右键查看/撤离", NamedTextColor.AQUA,
+                    "查看首杀碑、广场整备或返回栖灯云城", "spire_menu"));
+            inv.setChestplate(buildArenaArmor(stats.armor(), stats.armorEnhance(), packLoaded));
+            p.updateInventory();
+            applyArenaCamera(p);
+            applyArenaSpeed(p, stats.spdPct());
+            return true;
+        }
+        if (!enterSession(p, "spire", p.getLocation(), 0L, inv -> {
+            inv.setItem(0, buildSpireWeapon(stats.weapon(), stats.weaponEnhance(), packLoaded, annealBlade));
+            inv.setItem(1, buildSkillCatalyst(stats.weapon().archetype()));
+            inv.setItem(2, buildDodgeFeather(galeStep));
+            applySpireCrystalSlots(p, inv, healCharges, antidoteCharges, teleportCharges, packLoaded);
+            inv.setItem(8, helperItem(Material.NETHER_STAR, "圣塔攻略星盘 · 右键查看/撤离", NamedTextColor.AQUA,
+                    "查看首杀碑、广场整备或返回栖灯云城", "spire_menu"));
+            inv.setChestplate(buildArenaArmor(stats.armor(), stats.armorEnhance(), packLoaded));
+        })) {
+            return false;
+        }
+        clearCombatCooldowns(p);
+        applyArenaCamera(p);
+        applyArenaSpeed(p, stats.spdPct());
+        return true;
+    }
+
+    void applyAnnealBladeUpgrade(Player p, SkyMenus.ArenaStats stats, boolean packLoaded) {
+        if (!inMode(p, "spire")) return;
+        p.getInventory().setItem(0, buildSpireWeapon(stats.weapon(), stats.weaponEnhance(), packLoaded, true));
+        p.updateInventory();
+    }
+
+    ItemStack buildSpireWeapon(ContentRegistry.WeaponSpec spec, int enhanceLevel, boolean packLoaded, boolean annealBlade) {
+        ItemStack weapon = buildArenaWeapon(spec, enhanceLevel, packLoaded);
+        if (!annealBlade) return weapon;
+        boolean swordShape = "GREATSWORD".equals(spec.archetype());
+        weapon.editMeta(meta -> {
+            String baseName = "[T" + spec.tier() + " " + spec.archetype() + "] " + spec.name()
+                    + (enhanceLevel > 0 ? " +" + enhanceLevel : "");
+            meta.displayName(Component.text("✦ 韧炼之剑 · " + baseName
+                    + (swordShape ? " (+18%)" : " · 韧炼淬锋 (+18%)"), NamedTextColor.AQUA));
+            List<Component> lore = meta.lore() == null ? new java.util.ArrayList<>() : new java.util.ArrayList<>(meta.lore());
+            lore.addFirst(Component.text("✦ 第 1 层支线《森林的秘药》传世铭刻 · 圣塔伤害 +18%", NamedTextColor.GOLD));
+            meta.lore(lore);
+        });
+        if (swordShape) {
+            SkyPack.applySpireModel(packLoaded, weapon, "spire/anneal_blade");
+        }
+        return weapon;
+    }
+
+    void syncSpireCrystals(Player p, int healCharges, int antidoteCharges, int teleportCharges) {
+        if (!inMode(p, "spire")) return;
+        applySpireCrystalSlots(p, p.getInventory(), healCharges, antidoteCharges, teleportCharges, plugin.pack.active(p));
+        p.updateInventory();
+    }
+
+    private static void applySpireCrystalSlots(
+            Player p, PlayerInventory inv, int healCharges, int antidoteCharges, int teleportCharges, boolean packLoaded) {
+        inv.setItem(3, healCharges > 0 ? buildSpireCrystal(
+                Material.EMERALD,
+                "回复结晶 · 剩余 " + healCharges,
+                "右键瞬回 35% 圣塔生命（CD 12s · 安全区可补给）",
+                12.0f,
+                CD_CRYSTAL_HEAL,
+                "spire_crystal_heal",
+                packLoaded,
+                "spire/crystal_heal") : null);
+        inv.setItem(4, antidoteCharges > 0 ? buildSpireCrystal(
+                Material.PRISMARINE_CRYSTALS,
+                "解毒结晶 · 剩余 " + antidoteCharges,
+                "右键净化负面状态并获 4s 免疫（CD 10s）",
+                10.0f,
+                CD_CRYSTAL_ANTIDOTE,
+                "spire_crystal_antidote",
+                packLoaded,
+                "spire/crystal_antidote") : null);
+        inv.setItem(5, teleportCharges > 0 ? buildSpireCrystal(
+                Material.ECHO_SHARD,
+                "转移结晶 · 剩余 " + teleportCharges,
+                "右键传回安全区广场（反水晶 Boss 空间内失效）",
+                20.0f,
+                CD_CRYSTAL_TELEPORT,
+                "spire_crystal_teleport",
+                packLoaded,
+                "spire/crystal_teleport") : null);
+    }
+
+    private static ItemStack buildSpireCrystal(
+            Material mat, String name, String desc, float cdSec, Key cdKey,
+            String role, boolean packLoaded, String modelKey) {
+        ItemStack crystal = ItemStack.of(mat);
+        crystal.editMeta(meta -> {
+            meta.displayName(Component.text(name, NamedTextColor.AQUA));
+            meta.lore(List.of(
+                    Component.text(desc, NamedTextColor.GRAY),
+                    Component.text("仅在艾恩云塔楼层内有效，离场自动收回", NamedTextColor.DARK_GRAY)));
+        });
+        SkyPack.applySpireModel(packLoaded, crystal, modelKey);
+        crystal.setData(DataComponentTypes.USE_COOLDOWN, UseCooldown.useCooldown(cdSec).cooldownGroup(cdKey).build());
+        crystal.setData(DataComponentTypes.TOOLTIP_DISPLAY, HIDE_ATTRS_AND_UNBREAKABLE);
+        return tagTemp(crystal, role);
     }
 
     private void applyArenaAlchemySlots(Player p, PlayerInventory inv, String archetype, boolean usedDew, boolean usedBark) {
@@ -660,8 +787,8 @@ final class SkyGear implements Listener {
             p.sendMessage("已收起星翼披风，背包已恢复。");
             return;
         }
-        if (inMode(p, "arena")) {
-            p.sendMessage("请先结束当前擂台切磋或测伤后再切换滑翔。");
+        if (inMode(p, "arena") || inMode(p, "spire")) {
+            p.sendMessage("请先结束当前擂台切磋或圣塔攻略后再切换滑翔。");
             return;
         }
         var profile = store.loadOrCreate(p.getUniqueId(), p.getName());
@@ -711,8 +838,8 @@ final class SkyGear implements Listener {
 
     void startTeaTaste(Player p, String teaName) {
         if (!Session.ready(p) || p.getWorld() != sky || p.isDead()) return;
-        if (inMode(p, "arena")) {
-            p.sendMessage("请先离开东斗技场，再来苏璃茶馆品茶。");
+        if (inMode(p, "arena") || inMode(p, "spire")) {
+            p.sendMessage("请先离开东斗技场或圣塔楼层，再来苏璃茶馆品茶。");
             return;
         }
         ItemStack cup = ItemStack.of(Material.HONEY_BOTTLE);
@@ -746,12 +873,16 @@ final class SkyGear implements Listener {
         long now = System.currentTimeMillis();
         for (var entry : List.copyOf(active.entrySet())) {
             Player p = Bukkit.getPlayer(entry.getKey());
-            if (p == null || !p.isOnline() || !Session.ready(p) || p.getWorld() != sky) {
+            if (p == null || !p.isOnline() || !Session.ready(p) || !plugin.isSkyDomain(p.getWorld())) {
                 if (p != null) exitSession(p);
                 else active.remove(entry.getKey());
                 continue;
             }
             Saved saved = entry.getValue();
+            if ("spire".equals(saved.mode()) && !plugin.isSpireWorld(p.getWorld())) {
+                exitSession(p);
+                continue;
+            }
             if ("glide".equals(saved.mode())) {
                 if (p.getY() < 19.5 || now >= saved.featherExpiresAtMs()) {
                     exitSession(p);
@@ -778,12 +909,48 @@ final class SkyGear implements Listener {
     public void interactTempHelper(PlayerInteractEvent e) {
         if (e.useItemInHand() == Event.Result.DENY || e.getHand() != EquipmentSlot.HAND) return;
         Action act = e.getAction();
-        if (act != Action.RIGHT_CLICK_AIR && act != Action.RIGHT_CLICK_BLOCK) return;
         Player p = e.getPlayer();
-        if (!Session.ready(p) || p.getWorld() != sky) return;
+        if (!Session.ready(p) || !plugin.isSkyDomain(p.getWorld())) return;
         ItemStack held = e.getItem();
         if (!isTempItem(held)) return;
-        switch (tempRole(held)) {
+        String role = tempRole(held);
+        if ((act == Action.LEFT_CLICK_AIR || act == Action.LEFT_CLICK_BLOCK) && inMode(p, "spire")) {
+            if ("arena_weapon".equals(role) && spireConquest != null) {
+                spireConquest.handleRangedLeftClick(p);
+            }
+            return;
+        }
+        if (act != Action.RIGHT_CLICK_AIR && act != Action.RIGHT_CLICK_BLOCK) return;
+        switch (role) {
+            case "spire_crystal_heal", "spire_crystal_antidote", "spire_crystal_teleport" -> {
+                e.setUseItemInHand(Event.Result.DENY);
+                if (inMode(p, "spire") && spireConquest != null) {
+                    spireConquest.useCrystal(p, role);
+                }
+            }
+            case "spire_menu" -> {
+                e.setUseItemInHand(Event.Result.DENY);
+                if (inMode(p, "spire") && spireConquest != null) {
+                    spireConquest.openGateDialog(p);
+                }
+            }
+            case "arena_skill" -> {
+                if (inMode(p, "spire") && spireConquest != null) {
+                    e.setUseItemInHand(Event.Result.DENY);
+                    spireConquest.triggerSkill(p);
+                }
+            }
+            case "arena_dodge" -> {
+                if (inMode(p, "spire") && spireConquest != null) {
+                    e.setUseItemInHand(Event.Result.DENY);
+                    spireConquest.triggerDodge(p);
+                }
+            }
+            case "arena_weapon" -> {
+                if (inMode(p, "spire") && spireConquest != null) {
+                    spireConquest.handleWeaponRightClick(p, e);
+                }
+            }
             case "glide_cancel" -> {
                 e.setUseItemInHand(Event.Result.DENY);
                 if (inMode(p, "glide")) toggleGlide(p);
@@ -846,7 +1013,10 @@ final class SkyGear implements Listener {
     @EventHandler public void quit(PlayerQuitEvent e) { exitSession(e.getPlayer()); }
 
     @EventHandler public void world(PlayerChangedWorldEvent e) {
-        if (e.getFrom() == sky) exitSession(e.getPlayer());
+        Player p = e.getPlayer();
+        if ((e.getFrom() == sky && !inMode(p, "spire")) || plugin.isSpireWorld(e.getFrom())) {
+            exitSession(p);
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -926,13 +1096,20 @@ final class SkyGear implements Listener {
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void swapHands(PlayerSwapHandItemsEvent e) {
         Player p = e.getPlayer();
-        if (p.getWorld() != sky || !active.containsKey(p.getUniqueId())) return;
+        if (!plugin.isSkyDomain(p.getWorld()) || !active.containsKey(p.getUniqueId())) return;
         if (inMode(p, "arena")) {
             e.setCancelled(true);
             if (duel != null && duel.isInDuel(p)) {
                 duel.triggerDodge(p);
             } else if (court != null) {
                 court.triggerDodge(p);
+            }
+            return;
+        }
+        if (inMode(p, "spire")) {
+            e.setCancelled(true);
+            if (spireConquest != null) {
+                spireConquest.triggerDodge(p);
             }
             return;
         }

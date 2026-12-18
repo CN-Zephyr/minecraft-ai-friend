@@ -21,7 +21,7 @@ BRIDGE = (.5, 97., 104.5)
 PLAZA = (.5, 97., 10.5)
 PACK_URL = (r"https://raw\.githubusercontent\.com/jcs130/minecraft-ai-friend/"
             r"[0-9a-f]{40}/paper/qideng/cloud/release/qideng-sky-26\.3\.zip")
-PACK_SHA1 = "5f0ce2527345d4f1c7fcc7e96c1a13ec8329543b"
+PACK_SHA1 = "6bccbf713ff9a07557454d207ebee19bc8aa3002"
 
 
 def _chunk(pose):

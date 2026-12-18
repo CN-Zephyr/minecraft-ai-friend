@@ -280,6 +280,16 @@ public final class HubStore implements PlayerProgressProvider {
             long unlockedAt
     ) {}
 
+    public record SpireConquestRecord(
+            int floorId,
+            String floorName,
+            String firstTeamJson,
+            UUID firstLaUuid,
+            String firstLaName,
+            int durationSec,
+            long clearedAtMs
+    ) {}
+
     private record CommissionTemplate(
             String id,
             String title,
@@ -530,6 +540,19 @@ public final class HubStore implements PlayerProgressProvider {
                         pity_pct INTEGER NOT NULL DEFAULT 0,
                         updated_at INTEGER NOT NULL,
                         PRIMARY KEY (uuid, item_id)
+                    );
+                    """);
+
+            // 13. spire_conquest
+            st.execute("""
+                    CREATE TABLE IF NOT EXISTS spire_conquest (
+                        floor_id INTEGER PRIMARY KEY,
+                        floor_name TEXT NOT NULL,
+                        first_team_json TEXT NOT NULL,
+                        first_la_uuid TEXT NOT NULL,
+                        first_la_name TEXT NOT NULL,
+                        duration_sec INTEGER NOT NULL,
+                        cleared_at_ms INTEGER NOT NULL
                     );
                     """);
         }
@@ -1589,6 +1612,78 @@ public final class HubStore implements PlayerProgressProvider {
         });
     }
 
+    private static SpireConquestRecord readSpireConquestRow(ResultSet rs) throws SQLException {
+        return new SpireConquestRecord(
+                rs.getInt("floor_id"),
+                rs.getString("floor_name"),
+                rs.getString("first_team_json"),
+                UUID.fromString(rs.getString("first_la_uuid")),
+                rs.getString("first_la_name"),
+                rs.getInt("duration_sec"),
+                rs.getLong("cleared_at_ms")
+        );
+    }
+
+    public boolean recordSpireFirstClear(
+            int floorId,
+            String floorName,
+            String teamJson,
+            UUID laUuid,
+            String laName,
+            int durationSec) {
+        if (floorId < 1 || floorName == null || teamJson == null || laUuid == null || laName == null) {
+            throw new IllegalArgumentException("Invalid spire conquest record");
+        }
+        long now = System.currentTimeMillis();
+        return runDbSync(() -> {
+            try (PreparedStatement ps = conn.prepareStatement("""
+                    INSERT OR IGNORE INTO spire_conquest (
+                        floor_id, floor_name, first_team_json, first_la_uuid, first_la_name, duration_sec, cleared_at_ms
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """)) {
+                ps.setInt(1, floorId);
+                ps.setString(2, floorName);
+                ps.setString(3, teamJson);
+                ps.setString(4, laUuid.toString());
+                ps.setString(5, laName);
+                ps.setInt(6, Math.max(1, durationSec));
+                ps.setLong(7, now);
+                return ps.executeUpdate() > 0;
+            }
+        });
+    }
+
+    public SpireConquestRecord getSpireConquest(int floorId) {
+        return runDbSync(() -> {
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT floor_id, floor_name, first_team_json, first_la_uuid, first_la_name, duration_sec, cleared_at_ms "
+                            + "FROM spire_conquest WHERE floor_id = ?")) {
+                ps.setInt(1, floorId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    return rs.next() ? readSpireConquestRow(rs) : null;
+                }
+            }
+        });
+    }
+
+    public List<SpireConquestRecord> listSpireConquests(int limit) {
+        int lim = Math.clamp(limit, 1, 100);
+        return runDbSync(() -> {
+            List<SpireConquestRecord> out = new ArrayList<>();
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT floor_id, floor_name, first_team_json, first_la_uuid, first_la_name, duration_sec, cleared_at_ms "
+                            + "FROM spire_conquest ORDER BY floor_id ASC LIMIT ?")) {
+                ps.setInt(1, lim);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        out.add(readSpireConquestRow(rs));
+                    }
+                }
+            }
+            return Collections.unmodifiableList(out);
+        });
+    }
+
     public void issueMcpTokenHash(UUID uuid, String tokenHashSha256, long expiresAtMs) {
         long now = System.currentTimeMillis();
         runDbSync(() -> {
@@ -2116,8 +2211,8 @@ public final class HubStore implements PlayerProgressProvider {
                 try (Statement st = store.conn.createStatement();
                      ResultSet rs = st.executeQuery(
                              "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';")) {
-                    if (!rs.next() || rs.getInt(1) != 12) {
-                        throw new AssertionError("Expected exactly 12 core tables, got " + rs.getInt(1));
+                    if (!rs.next() || rs.getInt(1) != 13) {
+                        throw new AssertionError("Expected exactly 13 core tables, got " + rs.getInt(1));
                     }
                 }
 
@@ -2246,6 +2341,13 @@ public final class HubStore implements PlayerProgressProvider {
                 store.applyArenaOutcome(uid2, 120, 0);
                 store.upsertCodexBest(uid2, "fish", "creek_trout", 88.0);
 
+                if (!store.recordSpireFirstClear(1, "苍原古塔", "[\"OfflineTester\"]", uid, "OfflineTester", 142)) {
+                    throw new AssertionError("Expected first spire clear insert to succeed");
+                }
+                if (store.recordSpireFirstClear(1, "苍原古塔", "[\"TopRunner\"]", uid2, "TopRunner", 95)) {
+                    throw new AssertionError("Expected duplicate spire clear for F1 to be ignored");
+                }
+
                 store.flushAndClose();
 
                 HubStore reopened = new HubStore(db);
@@ -2286,6 +2388,17 @@ public final class HubStore implements PlayerProgressProvider {
                     if (reopened.getCompanion(uid).revision() != 2) {
                         throw new AssertionError("Expected companion revision 2");
                     }
+                    SpireConquestRecord conquest = reopened.getSpireConquest(1);
+                    if (conquest == null || !uid.equals(conquest.firstLaUuid())
+                            || !"OfflineTester".equals(conquest.firstLaName())
+                            || conquest.durationSec() != 142) {
+                        throw new AssertionError("Expected first spire conquest F1 persisted: " + conquest);
+                    }
+                    List<SpireConquestRecord> conquests = reopened.listSpireConquests(10);
+                    if (conquests.size() != 1 || conquests.get(0).floorId() != 1) {
+                        throw new AssertionError("Expected 1 spire conquest row: " + conquests);
+                    }
+                    System.out.println("HUBSTORE_SPIRE_CONQUEST_PASSED");
                 } finally {
                     reopened.flushAndClose();
                 }
